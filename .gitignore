@@ -216,3 +216,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Model checkpoints (trop volumineux pour GitHub, >100 Mo)
+nlp-msc/bert_emotion_ckpt/

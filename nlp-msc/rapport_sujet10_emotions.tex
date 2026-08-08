@@ -1,0 +1,647 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------------------
+% PAQUETS
+% ---------------------------------------------------------------------------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+% NOTE : les motifs de césure français (hyphen-french) ne sont pas
+% installés dans cet environnement de compilation ; le document reste
+% entièrement en français mais sans césure automatique optimisée pour le
+% français. Si le paquet est disponible sur votre installation LaTeX,
+% vous pouvez réactiver la ligne suivante :
+% \usepackage[french]{babel}
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!50!black,
+    citecolor=blue!50!black,
+    urlcolor=blue!50!black
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{NLP — M2 IA \& Data Science}
+\lhead{Sujet 10 : Analyse des émotions dans les textes}
+\cfoot{\thepage}
+
+\lstset{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    frame=single,
+    backgroundcolor=\color{gray!10},
+    columns=fullflexible
+}
+
+% Environnement pour marquer clairement les espaces réservés aux figures
+\newcommand{\figurePlaceholder}[3]{%
+\begin{figure}[h!]
+\centering
+\fbox{\parbox{0.85\linewidth}{\centering
+\vspace{1.1cm}
+{\large \textbf{ESPACE RÉSERVÉ POUR FIGURE}}\\[0.3cm]
+\textit{#1}\\[0.2cm]
+\footnotesize À remplacer par : \texttt{\detokenize{#2}}
+\vspace{1.1cm}
+}}
+\caption{#3}
+\label{fig:#2}
+\end{figure}
+}
+
+% ---------------------------------------------------------------------------
+% PAGE DE GARDE
+% ---------------------------------------------------------------------------
+\title{
+    \vspace{-1.5cm}
+    \textbf{Analyse des émotions dans les textes} \\
+    \large Sujet n\textdegree~10 --- Travail à domicile de Natural Language Processing
+}
+\author{
+    % TODO : remplacer par les noms réels des deux étudiants du binôme
+    [Nom Étudiant 1] \quad \& \quad [Nom Étudiant 2] \\
+    \small Master 2 --- Intelligence Artificielle \& Data Science \\
+    \small Université de Kinshasa \\
+    \small Cours : Natural Language Processing (NLP) \\
+    \small Titulaire : Prof. Jordan F. Masakuna \quad --- \quad Assistant : Gradi Kamingu Lubwele
+}
+\date{Année académique 2025--2026}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+\setcounter{tocdepth}{1}
+
+\begin{abstract}
+\noindent
+Ce rapport présente la conception, l'implémentation et l'évaluation d'un
+système de classification automatique des émotions dans des phrases en
+langue anglaise. Le système s'appuie sur le jeu de données public
+\textit{Emotions dataset for NLP} (six catégories : \textit{sadness, joy,
+love, anger, fear, surprise}) et compare deux familles d'approches :
+des modèles classiques (TF-IDF combiné à une régression logistique et à
+un SVM linéaire) et une approche neuronale fondée sur le fine-tuning d'un
+modèle Transformer pré-entraîné (DistilBERT). Les performances sont
+évaluées à l'aide des métriques \textit{accuracy}, précision, rappel et
+F1-score, complétées par une analyse qualitative des erreurs. Les
+résultats numériques et graphiques présentés dans ce document sont, sauf
+mention contraire, des \textbf{valeurs fictives destinées à illustrer la
+structure attendue du rapport} ; ils doivent être remplacés par les
+sorties réelles du script \texttt{emotion\_detection.py} fourni en
+annexe avant la remise finale.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ===========================================================================
+\section{Introduction}
+% ===========================================================================
+
+La reconnaissance automatique des émotions dans le texte (\textit{Emotion
+Recognition in Text}, ERT) est une extension de l'analyse de sentiment qui
+vise non plus à déterminer une polarité globale (positif / négatif /
+neutre) mais à identifier une catégorie d'émotion plus fine --- colère,
+joie, tristesse, peur, amour, surprise, etc. Cette tâche trouve de
+nombreuses applications concrètes : modération de contenu, analyse de
+l'expérience client, systèmes de recommandation sensibles au contexte
+affectif, agents conversationnels empathiques, ou encore études en
+sciences sociales computationnelles à partir de données de réseaux
+sociaux.
+
+D'un point de vue scientifique, la détection d'émotions pose des défis
+spécifiques par rapport à la classification de sentiment binaire ou
+ternaire : (i) le nombre de classes est plus élevé, ce qui augmente le
+risque de confusion entre catégories sémantiquement proches (par exemple
+\textit{anger} et \textit{fear}, ou \textit{joy} et \textit{love}) ;
+(ii) les corpus annotés sont souvent déséquilibrés, certaines émotions
+(comme \textit{surprise}) étant nettement moins représentées que d'autres
+(comme \textit{joy} ou \textit{sadness}) ; (iii) l'expression d'une
+émotion dépend fortement du contexte, de l'ironie, des négations et des
+tournures idiomatiques, ce qui limite les approches purement lexicales.
+
+L'objectif de ce travail est de construire un système capable
+d'identifier automatiquement plusieurs catégories d'émotions dans un
+corpus de phrases en anglais issu de Twitter, puis d'évaluer et de
+comparer les performances de plusieurs approches de représentation et de
+classification, conformément aux consignes du sujet n\textdegree~10. Plus
+précisément, nous cherchons à répondre aux questions suivantes :
+
+\begin{itemize}[nosep]
+    \item Dans quelle mesure une représentation classique de type TF-IDF,
+    couplée à des classifieurs linéaires simples, permet-elle de résoudre
+    correctement cette tâche à six classes ?
+    \item Le passage à un modèle Transformer pré-entraîné et
+    fine-tuné (DistilBERT) apporte-t-il un gain de performance
+    significatif, et à quel coût computationnel ?
+    \item Quelles sont les confusions les plus fréquentes entre classes
+    d'émotions, et que révèlent-elles sur les limites des approches
+    testées ?
+\end{itemize}
+
+Le reste du rapport est organisé comme suit : la section~2 présente les
+concepts NLP nécessaires à la compréhension du sujet et un bref état de
+l'art ; la section~3 décrit le jeu de données et le prétraitement
+appliqué ; la section~4 détaille la méthodologie et les choix
+techniques ; la section~5 présente les expérimentations menées ; la
+section~6 discute les résultats obtenus ; la section~7 identifie les
+limites du travail ; enfin la section~8 conclut et propose des pistes
+d'amélioration.
+
+% ===========================================================================
+\section{État de l'art et concepts NLP mobilisés}
+% ===========================================================================
+
+\subsection{Modèles psychologiques de l'émotion}
+
+La détection d'émotions dans le texte s'appuie généralement sur des
+taxonomies issues de la psychologie affective. Le modèle d'Ekman
+distingue six émotions de base (joie, tristesse, colère, peur, dégoût,
+surprise), tandis que la roue des émotions de Plutchik combine des
+émotions primaires avec des degrés d'intensité et des combinaisons
+possibles. Le jeu de données utilisé dans ce travail suit une taxonomie
+proche de celle de Shaver et al., avec six catégories : \textit{sadness,
+joy, love, anger, fear, surprise}.
+
+\subsection{Représentations textuelles}
+
+\paragraph{Sac de mots et TF-IDF.} La représentation \textit{Term
+Frequency -- Inverse Document Frequency} (TF-IDF) pondère chaque terme
+d'un document par sa fréquence locale et sa rareté globale dans le
+corpus, ce qui permet de mettre en avant les mots discriminants tout en
+atténuant le poids des mots très fréquents mais peu informatifs. Bien que
+simple, cette représentation reste une base solide pour de nombreuses
+tâches de classification de texte à vocabulaire relativement homogène.
+
+\paragraph{Plongements de mots et Transformers.} Les plongements de mots
+(\textit{word embeddings}) statiques (Word2Vec, GloVe) représentent
+chaque mot par un vecteur dense capturant des régularités sémantiques
+distributionnelles. Les modèles Transformer (BERT et ses variantes)
+poussent cette idée plus loin en produisant des représentations
+\textbf{contextuelles} : le vecteur associé à un mot dépend de la phrase
+entière dans laquelle il apparaît, ce qui permet de mieux traiter la
+polysémie et les phénomènes de négation ou d'ironie. DistilBERT, utilisé
+dans ce travail, est une version compressée de BERT obtenue par
+distillation de connaissances, offrant un compromis intéressant entre
+performance et coût de calcul \cite{sanh2019distilbert}.
+
+\subsection{Travaux connexes}
+
+Le jeu de données employé ici est dérivé du corpus \textit{CARER}
+(\textit{Contextualized Affect Representations for Emotion Recognition})
+proposé par Saravia et al. \cite{saravia2018carer}, qui ont collecté des
+tweets anglophones associés à des hashtags représentatifs de huit
+émotions de base, avant réduction à six catégories dans la version
+diffusée sur Kaggle et Hugging Face. Le notebook de référence indiqué
+dans l'énoncé du sujet, obtenant une accuracy d'environ 92\,\% avec un
+modèle de type BERT, illustre l'intérêt des approches Transformer sur ce
+type de corpus, ce qui motive la comparaison classique/Transformer menée
+dans ce rapport.
+
+% ===========================================================================
+\section{Données et prétraitement}
+% ===========================================================================
+
+\subsection{Description du jeu de données}
+
+Le jeu de données utilisé, \textit{Emotions dataset for NLP}
+\cite{praveengovi2020}, disponible sur Kaggle, est celui référencé par le
+notebook cité dans l'énoncé du sujet (\textit{Emotion Detection in
+Sentences with BERT}). Il se compose de trois fichiers texte
+(\texttt{train.txt}, \texttt{val.txt}, \texttt{test.txt}), chaque ligne
+contenant une phrase en anglais et son étiquette d'émotion séparées par
+un point-virgule, par exemple :
+
+\begin{lstlisting}
+i didnt feel humiliated;sadness
+im grabbing a minute to post i feel greedy wrong;anger
+i am feeling grouchy;anger
+\end{lstlisting}
+
+\begin{table}[h!]
+\centering
+\caption{Caractéristiques générales du jeu de données.}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Split} & \textbf{Nombre d'exemples} & \textbf{Proportion} \\
+\midrule
+Entraînement (\texttt{train.txt}) & 16\,000 & 80{,}0\,\% \\
+Validation (\texttt{val.txt})     & 2\,000  & 10{,}0\,\% \\
+Test (\texttt{test.txt})          & 2\,000  & 10{,}0\,\% \\
+\midrule
+\textbf{Total} & \textbf{20\,000} & 100\,\% \\
+\bottomrule
+\end{tabular}
+\label{tab:dataset}
+\end{table}
+
+Les six classes d'émotions représentées sont : \textit{sadness, joy,
+love, anger, fear, surprise}. La figure~\ref{fig:distribution_classes}
+présente la distribution de ces classes dans l'ensemble d'entraînement.
+
+\figurePlaceholder{Diagramme en barres de la distribution des 6 classes
+d'émotions (sortie de \texttt{sns.countplot}, script section 3.1)}
+{distribution_classes}
+{Distribution des classes d'émotions dans l'ensemble d'entraînement.
+Les classes \textit{joy} et \textit{sadness} sont généralement
+majoritaires, tandis que \textit{surprise} est nettement sous-représentée
+--- ce déséquilibre est pris en compte via le paramètre
+\texttt{class\_weight="balanced"} des classifieurs classiques
+(section~\ref{sec:methodologie}).}
+
+Le tableau~\ref{tab:distribution_fictive} illustre, à titre d'exemple, la
+forme attendue du tableau de distribution des classes
+(\textbf{valeurs fictives à remplacer} par les comptages réels obtenus en
+exécutant \texttt{train\_df["emotion"].value\_counts()}).
+
+\begin{table}[h!]
+\centering
+\caption{Exemple de distribution des classes (\textbf{valeurs fictives,
+à remplacer}).}
+\begin{tabular}{lrr}
+\toprule
+\textbf{Émotion} & \textbf{Nombre d'exemples} & \textbf{Proportion} \\
+\midrule
+joy      & 5\,362 & 33{,}5\,\% \\
+sadness  & 4\,666 & 29{,}2\,\% \\
+anger    & 2\,159 & 13{,}5\,\% \\
+fear     & 1\,937 & 12{,}1\,\% \\
+love     & 1\,304 & 8{,}2\,\%  \\
+surprise & 572    & 3{,}6\,\%  \\
+\bottomrule
+\end{tabular}
+\label{tab:distribution_fictive}
+\end{table}
+
+On observe également, via un diagramme en boîte (figure
+\ref{fig:longueur_phrases}), la répartition des longueurs de phrases (en
+nombre de mots) par catégorie d'émotion.
+
+\figurePlaceholder{Boxplot de la longueur des phrases (en mots) par
+catégorie d'émotion (script section 3.2)}
+{longueur_phrases}
+{Distribution du nombre de mots par phrase, selon la catégorie
+d'émotion.}
+
+\subsection{Prétraitement appliqué}
+
+Le prétraitement diffère selon l'approche de représentation utilisée en
+aval (voir section~\ref{sec:methodologie}) :
+
+\begin{itemize}
+    \item \textbf{Pour les modèles classiques (TF-IDF)} : mise en
+    minuscules, suppression des URL, suppression de la ponctuation et des
+    chiffres, tokenisation simple par espaces, suppression des mots
+    vides (\textit{stopwords} de la librairie NLTK) et lemmatisation via
+    \texttt{WordNetLemmatizer}. Ce pipeline vise à réduire la taille du
+    vocabulaire et le bruit lexical pour des représentations creuses.
+    \item \textbf{Pour le Transformer (DistilBERT)} : un nettoyage
+    minimal est appliqué (suppression des URL uniquement), la
+    ponctuation et la casse étant conservées afin de ne pas priver le
+    modèle d'informations contextuelles qu'il est capable d'exploiter
+    nativement grâce à son tokenizer sous-mot (\textit{WordPiece}).
+\end{itemize}
+
+Ce choix est justifié par le fait que les modèles TF-IDF n'ont accès
+qu'à des statistiques de cooccurrence de surface et bénéficient d'un
+vocabulaire réduit et normalisé, alors que les Transformers pré-entraînés
+exploitent au contraire la richesse du texte brut (ponctuation, casse,
+ordre des mots) pour construire leurs représentations contextuelles.
+Une étude systématique de l'impact de chaque étape de prétraitement
+(objet du sujet 12 du même cours) n'a pas été menée en détail ici ; ce
+point est explicité en section~\ref{sec:limites}.
+
+% ===========================================================================
+\section{Méthodologie}
+\label{sec:methodologie}
+% ===========================================================================
+
+\subsection{Vue d'ensemble du pipeline}
+
+Le système proposé suit un pipeline classique de classification
+supervisée de texte, résumé ci-dessous :
+
+\begin{enumerate}[nosep]
+    \item Chargement et exploration du corpus (section 3) ;
+    \item Prétraitement adapté à chaque famille de modèles ;
+    \item Représentation vectorielle des textes (TF-IDF ou tokenisation
+    sous-mot pour le Transformer) ;
+    \item Entraînement de trois classifieurs :
+    \begin{itemize}[nosep]
+        \item[(A)] Régression logistique multinomiale sur TF-IDF ;
+        \item[(B)] SVM linéaire (\texttt{LinearSVC}) sur TF-IDF ;
+        \item[(C)] Fine-tuning du modèle pré-entraîné
+        \texttt{distilbert-base-uncased} pour la classification de
+        séquences à 6 classes ;
+    \end{itemize}
+    \item Évaluation sur l'ensemble de test avec les métriques standard
+    (accuracy, précision, rappel, F1-score macro) ;
+    \item Analyse des erreurs et des confusions inter-classes.
+\end{enumerate}
+
+\subsection{Représentation TF-IDF}
+
+La représentation TF-IDF est construite avec un vocabulaire limité aux
+15\,000 termes les plus fréquents, en incluant les unigrammes et les
+bigrammes (\texttt{ngram\_range=(1,2)}) afin de capturer certaines
+locutions courtes (par exemple \textit{"not happy"}), et un seuil minimal
+de fréquence documentaire (\texttt{min\_df=2}) pour écarter les termes
+trop rares (probablement du bruit ou des fautes de frappe isolées).
+
+\subsection{Classifieurs classiques}
+
+\begin{itemize}
+    \item \textbf{Régression logistique} : modèle linéaire probabiliste,
+    entraîné avec régularisation $\ell_2$ (\texttt{C=5.0}) et pondération
+    des classes (\texttt{class\_weight="balanced"}) pour compenser le
+    déséquilibre observé en section 3.
+    \item \textbf{SVM linéaire} (\texttt{LinearSVC}) : recherche de
+    l'hyperplan séparateur à marge maximale dans l'espace TF-IDF,
+    également avec pondération des classes. Le SVM linéaire est reconnu
+    pour bien se comporter sur des données textuelles de grande
+    dimension et creuses.
+\end{itemize}
+
+\subsection{Approche Transformer}
+
+Le modèle \texttt{distilbert-base-uncased}
+\cite{sanh2019distilbert,wolf2020transformers} est fine-tuné pendant 3
+époques, avec un taux d'apprentissage par défaut de la librairie
+\textit{Hugging Face Transformers}, une taille de batch de 16 en
+entraînement, une longueur de séquence maximale de 64 sous-tokens
+(suffisante compte tenu de la brièveté des phrases du corpus), et une
+sélection du meilleur point de contrôle sur la base du F1-score macro
+obtenu sur l'ensemble de validation. Ce choix architectural permet de
+comparer une approche à représentation contextuelle et pré-entraînement
+massif à des approches classiques n'exploitant que le corpus
+d'entraînement disponible.
+
+\subsection{Métriques d'évaluation}
+
+Compte tenu du déséquilibre des classes, les métriques suivantes sont
+rapportées, calculées en moyenne \textit{macro} (moyenne non pondérée sur
+les 6 classes, qui traite chaque émotion avec la même importance
+indépendamment de sa fréquence) :
+
+\begin{itemize}[nosep]
+    \item \textbf{Accuracy} : proportion globale de prédictions
+    correctes ;
+    \item \textbf{Précision macro} : $\frac{1}{K}\sum_{k=1}^{K}
+    \frac{VP_k}{VP_k + FP_k}$ ;
+    \item \textbf{Rappel macro} : $\frac{1}{K}\sum_{k=1}^{K}
+    \frac{VP_k}{VP_k + FN_k}$ ;
+    \item \textbf{F1-score macro} : moyenne harmonique de la précision
+    et du rappel, calculée classe par classe puis moyennée.
+\end{itemize}
+
+où $K=6$ est le nombre de classes, $VP_k$, $FP_k$ et $FN_k$ désignent
+respectivement les vrais positifs, faux positifs et faux négatifs pour
+la classe $k$.
+
+% ===========================================================================
+\section{Expérimentations}
+% ===========================================================================
+
+\subsection{Environnement expérimental}
+
+Les expérimentations ont été menées en Python 3.11, à l'aide des
+librairies \texttt{scikit-learn} (modèles classiques),
+\texttt{transformers} et \texttt{torch} (modèle DistilBERT), sur
+\textbf{[TODO : préciser le matériel utilisé --- ex. GPU Google Colab
+T4 / CPU local]}. Le code complet, structuré en cellules commentées, est
+fourni dans le fichier \texttt{emotion\_detection.py} livré en annexe de
+ce rapport, avec un fichier \texttt{requirements.txt} garantissant la
+reproductibilité de l'environnement.
+
+\subsection{Protocole}
+
+Chaque modèle est entraîné sur l'ensemble \texttt{train.txt}
+(16\,000 exemples), avec sélection éventuelle d'hyperparamètres sur
+l'ensemble \texttt{val.txt} (2\,000 exemples), puis évalué une seule fois
+sur l'ensemble \texttt{test.txt} (2\,000 exemples), jamais utilisé
+pendant l'entraînement ou le réglage des hyperparamètres, afin d'obtenir
+une estimation non biaisée des performances de généralisation.
+
+\subsection{Résultats bruts obtenus}
+
+Le tableau~\ref{tab:resultats} synthétise les résultats obtenus par les
+trois approches sur l'ensemble de test. \textbf{Ces chiffres sont des
+valeurs fictives fournies à titre d'illustration de la mise en forme
+attendue} et doivent être remplacés par les sorties réelles du fichier
+\texttt{results\_summary.csv} généré par le script.
+
+\begin{table}[h!]
+\centering
+\caption{Résultats comparatifs des trois approches sur l'ensemble de test
+(\textbf{valeurs fictives, à remplacer}).}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Modèle} & \textbf{Accuracy} & \textbf{Précision} & \textbf{Rappel} & \textbf{F1-score} \\
+\midrule
+TF-IDF + Régression Logistique & 0{,}861 & 0{,}812 & 0{,}789 & 0{,}799 \\
+TF-IDF + SVM linéaire          & 0{,}873 & 0{,}829 & 0{,}805 & 0{,}816 \\
+DistilBERT fine-tuné           & 0{,}921 & 0{,}903 & 0{,}896 & 0{,}899 \\
+\bottomrule
+\end{tabular}
+\label{tab:resultats}
+\end{table}
+
+\figurePlaceholder{Diagramme en barres comparant accuracy / précision /
+rappel / F1 des trois modèles (script section 12)}
+{comparaison_modeles}
+{Comparaison des performances des trois approches sur l'ensemble de
+test.}
+
+\subsection{Performance par classe}
+
+Le tableau~\ref{tab:par_classe} détaille, pour le meilleur modèle
+identifié, la précision, le rappel et le F1-score obtenus pour chacune
+des six catégories d'émotions (\textbf{valeurs fictives, à remplacer} par
+la sortie de \texttt{classification\_report}).
+
+\begin{table}[h!]
+\centering
+\caption{Performance par classe du meilleur modèle
+(\textbf{valeurs fictives, à remplacer}).}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Émotion} & \textbf{Précision} & \textbf{Rappel} & \textbf{F1-score} & \textbf{Support} \\
+\midrule
+joy      & 0{,}94 & 0{,}95 & 0{,}94 & 695 \\
+sadness  & 0{,}93 & 0{,}94 & 0{,}93 & 581 \\
+anger    & 0{,}90 & 0{,}88 & 0{,}89 & 275 \\
+fear     & 0{,}88 & 0{,}85 & 0{,}86 & 224 \\
+love     & 0{,}85 & 0{,}82 & 0{,}83 & 159 \\
+surprise & 0{,}72 & 0{,}68 & 0{,}70 & 66  \\
+\bottomrule
+\end{tabular}
+\label{tab:par_classe}
+\end{table}
+
+% ===========================================================================
+\section{Résultats et discussion}
+% ===========================================================================
+
+\subsection{Comparaison des approches}
+
+\textbf{[TODO : rédiger ce paragraphe à partir des résultats réels.]}
+D'après le tableau~\ref{tab:resultats} (valeurs fictives), l'approche
+Transformer (DistilBERT) surpasse les deux approches classiques sur
+toutes les métriques, ce qui est cohérent avec les résultats rapportés
+par le notebook de référence cité dans l'énoncé (accuracy d'environ
+92\,\%). Le gain observé entre la régression logistique et le SVM
+linéaire, tous deux fondés sur TF-IDF, est en revanche plus modeste,
+suggérant que la principale limite des approches classiques réside
+davantage dans la représentation (sac de mots pondéré, sans contexte)
+que dans le choix précis du classifieur linéaire.
+
+\subsection{Analyse de la matrice de confusion}
+
+La figure~\ref{fig:matrice_confusion} présente la matrice de confusion du
+meilleur modèle sur l'ensemble de test.
+
+\figurePlaceholder{Heatmap de la matrice de confusion (6x6) du meilleur
+modèle (script section 11)}
+{matrice_confusion}
+{Matrice de confusion du meilleur modèle sur l'ensemble de test.}
+
+\textbf{[TODO : compléter avec les confusions réelles observées.]} On
+s'attend, au vu de la littérature sur ce corpus, à observer des
+confusions plus fréquentes entre paires d'émotions proches
+sémantiquement, par exemple \textit{love} confondu avec \textit{joy}
+(les deux émotions étant positives et souvent co-exprimées), ou
+\textit{fear} confondu avec \textit{sadness}. La classe \textit{surprise},
+étant la moins représentée dans le corpus d'entraînement
+(tableau~\ref{tab:distribution_fictive}), est également celle pour
+laquelle on anticipe le rappel le plus faible, comme illustré (à titre
+d'exemple fictif) dans le tableau~\ref{tab:par_classe}.
+
+\subsection{Analyse qualitative des erreurs}
+
+Le script fournit, en section 13, un échantillon des exemples mal
+classés ainsi que le décompte des confusions les plus fréquentes
+(\textit{vraie classe} $\rightarrow$ \textit{classe prédite}).
+\textbf{[TODO : insérer ici 3 à 5 exemples réels d'erreurs, avec une
+courte discussion linguistique --- présence de négation, ironie, phrase
+ambiguë, erreur d'annotation potentielle du corpus, etc.]}
+
+\subsection{Coût computationnel}
+
+\textbf{[TODO : renseigner le temps d'entraînement observé pour chaque
+modèle.]} À titre indicatif, l'entraînement des modèles TF-IDF est de
+l'ordre de quelques secondes à quelques minutes sur CPU, tandis que le
+fine-tuning de DistilBERT nécessite plusieurs minutes sur GPU (et
+significativement plus sur CPU), ce qui constitue un compromis important
+à prendre en compte selon le contexte de déploiement visé (latence,
+ressources disponibles, fréquence de ré-entraînement).
+
+% ===========================================================================
+\section{Limites}
+\label{sec:limites}
+% ===========================================================================
+
+\begin{itemize}
+    \item \textbf{Déséquilibre des classes} : malgré l'utilisation de
+    \texttt{class\_weight="balanced"} pour les modèles classiques, la
+    classe \textit{surprise} reste sous-représentée, ce qui limite
+    mécaniquement la capacité de généralisation du système pour cette
+    catégorie. Des techniques de rééchantillonnage (sur- ou
+    sous-échantillonnage, \textit{data augmentation} textuelle) n'ont pas
+    été explorées dans ce travail.
+    \item \textbf{Origine et biais du corpus} : les phrases proviennent
+    exclusivement de Twitter en anglais ; le système entraîné ne peut donc
+    pas être considéré comme généralisable à d'autres registres de
+    langue (langage soutenu, autres langues, autres plateformes) sans
+    ré-entraînement ou adaptation de domaine.
+    \item \textbf{Étiquetage automatique} : les labels du corpus original
+    (CARER) ont été obtenus par une heuristique fondée sur des hashtags,
+    et non par une annotation humaine exhaustive systématique, ce qui
+    peut introduire du bruit dans les étiquettes elles-mêmes.
+    \item \textbf{Absence d'étude d'ablation du prétraitement} : l'effet
+    isolé de chaque étape de nettoyage (stopwords, lemmatisation, etc.)
+    sur les performances des modèles classiques n'a pas été quantifié de
+    manière systématique (cette question fait l'objet du sujet 12 du même
+    cours).
+    \item \textbf{Une seule graine aléatoire} : les résultats rapportés
+    proviennent d'un unique entraînement par modèle (\texttt{SEED=42}) ;
+    une estimation plus robuste nécessiterait plusieurs répétitions avec
+    des graines différentes et le calcul d'un intervalle de confiance.
+    \item \textbf{Coût et accessibilité} : le fine-tuning du Transformer
+    nécessite un GPU pour un temps d'entraînement raisonnable, ce qui
+    peut limiter la reproductibilité du travail sur du matériel modeste.
+\end{itemize}
+
+% ===========================================================================
+\section{Conclusion}
+% ===========================================================================
+
+Ce travail a permis de concevoir, implémenter et évaluer un système de
+classification automatique des émotions à six catégories sur un corpus
+de phrases en anglais issu de Twitter. La comparaison entre des
+approches classiques (TF-IDF combiné à une régression logistique et à un
+SVM linéaire) et une approche neuronale (fine-tuning de DistilBERT) a mis
+en évidence \textbf{[TODO : synthétiser la conclusion réelle en une ou
+deux phrases une fois les résultats obtenus]}, confirmant l'intérêt des
+représentations contextuelles pré-entraînées pour les tâches de
+classification d'émotions à granularité fine, au prix d'un coût
+computationnel plus élevé que les approches classiques.
+
+Plusieurs pistes d'amélioration pourraient être explorées dans des
+travaux futurs : rééquilibrage explicite des classes minoritaires,
+augmentation de données textuelles (\textit{back-translation},
+paraphrase automatique), exploration de modèles Transformer plus
+récents ou multilingues, et extension du système à la détection
+d'émotions multiples par phrase (classification multi-label plutôt que
+multi-classe), pertinente lorsque plusieurs émotions coexistent dans un
+même énoncé.
+
+% ===========================================================================
+\section*{Références}
+\addcontentsline{toc}{section}{Références}
+% ===========================================================================
+
+\begin{thebibliography}{9}
+
+\bibitem{saravia2018carer}
+E.~Saravia, H.-C.~T.~Liu, Y.-H.~Huang, J.~Wu, Y.-S.~Chen,
+\textit{CARER: Contextualized Affect Representations for Emotion
+Recognition}, Proceedings of the 2018 Conference on Empirical Methods in
+Natural Language Processing (EMNLP), 2018.
+
+\bibitem{praveengovi2020}
+P.~Govindaraj,
+\textit{Emotions dataset for NLP}, Kaggle, 2020.
+\url{https://www.kaggle.com/datasets/praveengovi/emotions-dataset-for-nlp}
+
+\bibitem{sanh2019distilbert}
+V.~Sanh, L.~Debut, J.~Chaumond, T.~Wolf,
+\textit{DistilBERT, a distilled version of BERT: smaller, faster,
+cheaper and lighter}, arXiv:1910.01108, 2019.
+
+\bibitem{wolf2020transformers}
+T.~Wolf et al.,
+\textit{Transformers: State-of-the-Art Natural Language Processing},
+Proceedings of EMNLP 2020: System Demonstrations, Association for
+Computational Linguistics, 2020.
+
+\bibitem{pedregosa2011sklearn}
+F.~Pedregosa et al.,
+\textit{Scikit-learn: Machine Learning in Python}, Journal of Machine
+Learning Research, vol.~12, pp.~2825--2830, 2011.
+
+\end{thebibliography}
+
+\end{document}
